@@ -77,7 +77,7 @@ action/
 - [ ] **Step 1:** Write `packages/core/test/smoke.test.ts`: `expect(1 + 1).toBe(2)`.
 - [ ] **Step 2:** Create the root files and core package; `pnpm install`.
 - [ ] **Step 3:** Run `pnpm test` → 1 passed. Run `pnpm typecheck` → exit 0. Run `pnpm db:up` then `docker compose ps` → postgres `healthy` (add a `pg_isready` healthcheck).
-- [ ] **Step 4:** CI workflow: on push/PR, Node from `.nvmrc`, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` with a `postgres:17` service and `DATABASE_URL=postgres://flaky:flaky@localhost:5432/flaky`.
+- [ ] **Step 4:** CI workflow: on push/PR, Node from `.nvmrc`, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` with a `postgres:17` service and `FLAKY_DATABASE_URL=postgres://flaky:flaky@localhost:5432/flaky`.
 - [ ] **Step 5:** Commit `chore: scaffold pnpm monorepo`.
 
 ---
@@ -211,7 +211,7 @@ Cucumber rules: input is an array of features; each `element` with `type === 'sc
 **Interfaces:**
 - Produces:
   ```ts
-  // package.json script: "migrate": "tsx src/migrate.ts" (applies drizzle/ to DATABASE_URL)
+  // package.json script: "migrate": "tsx src/migrate.ts" (applies drizzle/ to FLAKY_DATABASE_URL)
   export function createDb(url: string): { db: PostgresJsDatabase<typeof schema>; close(): Promise<void> };
   // test/helpers.ts
   export async function createTestDb(): Promise<{ db; close(): Promise<void> }>; // fresh schema `test_<random>`, runs migrations, drops on close
@@ -291,7 +291,7 @@ Cucumber rules: input is an array of features; each `element` with `type === 'sc
 ### Task 9: Upload HTTP endpoint
 
 **Files:**
-- Create: `apps/web/src/server/upload-handler.ts`, `apps/web/src/app/api/v1/uploads/route.ts`, `apps/web/src/server/deps.ts` (singleton db/queue/jwks from env: `DATABASE_URL`, `PUBLIC_URL`)
+- Create: `apps/web/src/server/upload-handler.ts`, `apps/web/src/app/api/v1/uploads/route.ts`, `apps/web/src/server/deps.ts` (singleton db/queue/jwks from env: `FLAKY_DATABASE_URL`, `PUBLIC_URL`)
 - Test: `apps/web/test/upload-handler.test.ts`
 
 **Interfaces:**

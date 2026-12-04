@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { createDb, type Db } from "../src/client.js";
 import { installations, repos } from "../src/schema.js";
 
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://flaky:flaky@localhost:5432/flaky";
+const DATABASE_URL = process.env.FLAKY_DATABASE_URL ?? "postgres://flaky:flaky@localhost:5432/flaky";
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
 /** Fresh, isolated schema `test_<random>` with all migrations applied; dropped on close(). */

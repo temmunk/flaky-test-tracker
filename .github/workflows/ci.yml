@@ -21,7 +21,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://flaky:flaky@localhost:5432/flaky
+      FLAKY_DATABASE_URL: postgres://flaky:flaky@localhost:5432/flaky
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
