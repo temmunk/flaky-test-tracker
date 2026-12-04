@@ -36,7 +36,9 @@ export function buildUploadContext(
 ): UploadContext {
   const repo = gh.payload.repository;
   if (!repo) throw new Error('event payload has no repository');
-  const pr = PR_EVENTS.has(gh.eventName) ? gh.payload.pull_request : undefined;
+  const isPrEvent = PR_EVENTS.has(gh.eventName);
+  const pr = isPrEvent ? gh.payload.pull_request : undefined;
+  if (isPrEvent && !pr) throw new Error(`${gh.eventName} event payload has no pull_request`);
   return {
     repository: repo.full_name,
     repositoryId: repo.id,

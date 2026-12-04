@@ -20,7 +20,8 @@ export function decideOutcome(input: {
   }
 
   if (input.verdict) {
-    const fail = input.verdict.verdict === 'fail';
+    // Fail closed: anything other than an explicit 'pass' fails.
+    const fail = input.verdict.verdict !== 'pass';
     return { fail, reason: `flaky-tracker verdict: ${input.verdict.verdict}` };
   }
 

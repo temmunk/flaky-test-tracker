@@ -59,6 +59,16 @@ describe('buildUploadContext', () => {
   });
 });
 
+describe('buildUploadContext errors', () => {
+  it('throws when a PR event has no pull_request payload', () => {
+    const gh = { ...push, eventName: 'pull_request', ref: 'refs/pull/7/merge' };
+    expect(() => buildUploadContext(gh, 'j', '', {})).toThrow(/pull_request/);
+  });
+  it('throws when the payload has no repository', () => {
+    expect(() => buildUploadContext({ ...push, payload: {} }, 'j', '', {})).toThrow(/repository/);
+  });
+});
+
 describe('isForkPullRequest', () => {
   it('is false for non-PR events', () => expect(isForkPullRequest(push)).toBe(false));
   it('is false for same-repo PRs', () => expect(isForkPullRequest(pr({ full_name: 'o/r' }))).toBe(false));

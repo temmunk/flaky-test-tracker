@@ -44,4 +44,10 @@ describe('decideOutcome', () => {
     expect(d.fail).toBe(false);
     expect(d.reason).toContain('fallback');
   });
+  it('fails closed on a malformed verdict', () => {
+    for (const bad of [undefined, 'bogus']) {
+      const v = { ...verdict('pass'), verdict: bad } as unknown as VerdictResponse;
+      expect(decideOutcome({ ...base, verdict: v }).fail).toBe(true);
+    }
+  });
 });
