@@ -52,7 +52,12 @@ async function authenticateApiToken(token: string, db: Db): Promise<AuthResult> 
 async function authenticateOidc(token: string, deps: AuthDeps): Promise<AuthResult> {
   let payload;
   try {
-    ({ payload } = await jwtVerify(token, deps.jwks, { issuer: GITHUB_OIDC_ISSUER, audience: deps.audience }));
+    ({ payload } = await jwtVerify(token, deps.jwks, {
+      issuer: GITHUB_OIDC_ISSUER,
+      audience: deps.audience,
+      algorithms: ["RS256"],
+      requiredClaims: ["exp", "repository_id"],
+    }));
   } catch {
     return unauthorized("invalid token");
   }

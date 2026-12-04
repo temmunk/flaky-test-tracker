@@ -76,6 +76,38 @@ describe("authenticateUpload", () => {
     expect(await authenticateUpload(`Bearer ${jwt}`, deps)).toMatchObject({ ok: false, status: 401 });
   });
 
+  it("rejects tokens without exp", async () => {
+    await seedRepo(db, { githubRepoId: 1010 });
+    const jwt = await new SignJWT({ repository_id: "1010" })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .sign(privateKey);
+    expect(await authenticateUpload(`Bearer ${jwt}`, deps)).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("rejects tokens with a non-RS256 algorithm", async () => {
+    await seedRepo(db, { githubRepoId: 1011 });
+    const es = await generateKeyPair("ES256");
+    const esJwt = await new SignJWT({ repository_id: "1011" })
+      .setProtectedHeader({ alg: "ES256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setExpirationTime("5m")
+      .sign(es.privateKey);
+    const hsJwt = await new SignJWT({ repository_id: "1011" })
+      .setProtectedHeader({ alg: "HS256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setExpirationTime("5m")
+      .sign(new TextEncoder().encode("0123456789abcdef0123456789abcdef"));
+    // Permissive key resolvers that would accept the signature, so only the algorithm pin can reject.
+    const esJwks = (async () => es.publicKey) as unknown as AuthDeps["jwks"];
+    const hsJwks = (async () => new TextEncoder().encode("0123456789abcdef0123456789abcdef")) as unknown as AuthDeps["jwks"];
+    expect(await authenticateUpload(`Bearer ${esJwt}`, { ...deps, jwks: esJwks })).toMatchObject({ ok: false, status: 401 });
+    expect(await authenticateUpload(`Bearer ${hsJwt}`, { ...deps, jwks: hsJwks })).toMatchObject({ ok: false, status: 401 });
+  });
+
   it("returns 403 for an unknown repository_id", async () => {
     const jwt = await sign({ repositoryId: "999999999" });
     expect(await authenticateUpload(`Bearer ${jwt}`, deps)).toEqual({
@@ -100,13 +132,17 @@ describe("authenticateUpload", () => {
     const { token, hash } = generateApiToken();
     expect(token.startsWith("ftk_")).toBe(true);
     await db.insert(schema.repoTokens).values({ repoId, tokenHash: hash });
+    const where = eq(schema.repoTokens.tokenHash, hash);
+    const [before] = await db.select().from(schema.repoTokens).where(where);
+    expect(before!.lastUsedAt).toBeNull();
+    const start = new Date();
     expect(await authenticateUpload(`Bearer ${token}`, deps)).toEqual({
       ok: true,
       repoId,
       githubRepoId: 1006,
     });
-    const [row] = await db.select().from(schema.repoTokens).where(eq(schema.repoTokens.tokenHash, hash));
-    expect(row!.lastUsedAt).toBeInstanceOf(Date);
+    const [row] = await db.select().from(schema.repoTokens).where(where);
+    expect(row!.lastUsedAt!.getTime()).toBeGreaterThanOrEqual(start.getTime());
   });
 
   it("rejects a revoked ftk_ token", async () => {
