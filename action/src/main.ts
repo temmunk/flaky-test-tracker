@@ -18,6 +18,7 @@ export interface CoreLike {
   setOutput(name: string, value: string): void;
   setFailed(message: string): void;
   warning(message: string): void;
+  setSecret(secret: string): void;
   info(message: string): void;
   summary: SummaryLike;
 }
@@ -34,6 +35,15 @@ export type ActionDeps = {
 
 const FORMATS = new Set<string>(['junit', 'testng', 'cucumber']);
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Error message plus the underlying cause (message/code) when present; never headers. */
+function describeError(e: unknown): string {
+  const base = msg(e);
+  const cause = e instanceof Error ? (e.cause as { message?: unknown; code?: unknown } | undefined) : undefined;
+  if (!cause || typeof cause !== 'object') return base;
+  const parts = [cause.code, cause.message].filter((x): x is string => typeof x === 'string' && x !== '');
+  return parts.length ? `${base} (cause: ${parts.join(': ')})` : base;
+}
 
 async function writeSummary(
   core: CoreLike, results: NormalizedTestResult[], verdict: VerdictResponse | null, reason: string,
@@ -84,12 +94,14 @@ export async function run(deps: ActionDeps): Promise<void> {
         const context = buildUploadContext(gh, core.getInput('job'), core.getInput('matrix'));
         const parsed = UploadPayload.safeParse({ version: 1, context, results });
         if (!parsed.success) throw new Error(`invalid upload payload: ${parsed.error.message}`);
-        const token = core.getInput('api-token') || (await core.getIDToken(apiUrl));
+        const inputToken = core.getInput('api-token');
+        if (inputToken) core.setSecret(inputToken);
+        const token = inputToken || (await core.getIDToken(apiUrl));
         verdict = await uploadResults({
           apiUrl, token, payload: parsed.data, fetch: deps.fetch, sleep: deps.sleep,
         });
       } catch (err) {
-        core.warning(`upload unavailable, falling back to plain pass/fail: ${msg(err)}`);
+        core.warning(`upload unavailable, falling back to plain pass/fail: ${describeError(err)}`);
         verdict = null;
       }
     }
@@ -101,11 +113,15 @@ export async function run(deps: ActionDeps): Promise<void> {
       testOutcome: core.getInput('test-outcome') || undefined,
       verdict,
     });
-    await writeSummary(core, results, verdict, decision.reason);
     core.setOutput('verdict', decision.fail ? 'fail' : 'pass');
     core.setOutput('failures', String(failingTests(results).length));
     core.setOutput('quarantined', String(verdict?.quarantined.length ?? 0));
     if (decision.fail) core.setFailed(decision.reason);
+    try {
+      await writeSummary(core, results, verdict, decision.reason);
+    } catch (err) {
+      core.warning(`could not write step summary: ${msg(err)}`);
+    }
   } catch (err) {
     core.setFailed(`flaky-tracker action error: ${msg(err)}`);
   }

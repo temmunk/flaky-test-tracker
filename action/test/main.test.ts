@@ -39,6 +39,7 @@ function setup(opts: {
     setOutput: vi.fn((k: string, v: string) => { outputs[k] = v; }),
     setFailed: vi.fn(),
     warning: vi.fn(),
+    setSecret: vi.fn(),
     info: vi.fn(),
     summary,
   };
@@ -180,5 +181,30 @@ describe('run', () => {
     deps.globFiles = async () => { throw new Error('glob exploded'); };
     await run(deps);
     expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('glob exploded'));
+  });
+
+  it('still applies the decision and outputs when the summary write throws', async () => {
+    const { deps, core, outputs, summary } = setup();
+    summary.write.mockRejectedValue(new Error('summary boom'));
+    await run(deps);
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(outputs.verdict).toBe('pass');
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining('summary boom'));
+  });
+
+  it('masks the api-token input', async () => {
+    const { deps, core } = setup();
+    await run(deps);
+    expect(core.setSecret).toHaveBeenCalledWith('ftk_secret');
+  });
+
+  it('includes the network error cause in the fallback warning', async () => {
+    const err = new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }) });
+    const f = vi.fn(async () => { throw err; });
+    const { deps, core } = setup({ fetch: f as unknown as typeof fetch });
+    await run(deps);
+    const w = core.warning.mock.calls.map((c) => c[0]).join(' | ');
+    expect(w).toContain('ENOTFOUND');
+    expect(w).toContain('getaddrinfo');
   });
 });
