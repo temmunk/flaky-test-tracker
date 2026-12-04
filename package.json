@@ -6,7 +6,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "pnpm -r exec tsc --noEmit",
-    "db:up": "docker compose up -d"
+    "db:up": "docker compose up -d --wait",
+    "smoke": "bash scripts/smoke.sh"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
