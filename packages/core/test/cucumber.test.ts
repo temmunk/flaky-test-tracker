@@ -51,3 +51,20 @@ describe('parseCucumber', () => {
     expect(() => parseCucumber('{}')).toThrow(ReportParseError);
   });
 });
+
+describe('parseCucumber scenario status', () => {
+  const doc = (statuses: string[]) =>
+    JSON.stringify([
+      {
+        name: 'F',
+        elements: [
+          { type: 'scenario', name: 'S', steps: statuses.map((s) => ({ name: 'x', result: { status: s } })) },
+        ],
+      },
+    ]);
+  it('ambiguous -> fail', () => expect(parseCucumber(doc(['passed', 'ambiguous']))[0]!.status).toBe('fail'));
+  it('unknown status -> skip, not pass', () =>
+    expect(parseCucumber(doc(['passed', 'unknown']))[0]!.status).toBe('skip'));
+  it('all passed -> pass', () => expect(parseCucumber(doc(['passed', 'passed']))[0]!.status).toBe('pass'));
+  it('failed wins over skipped', () => expect(parseCucumber(doc(['skipped', 'failed']))[0]!.status).toBe('fail'));
+});

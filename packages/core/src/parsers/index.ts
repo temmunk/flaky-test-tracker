@@ -8,8 +8,13 @@ import { ReportParseError } from '../errors.js';
 
 export { ReportParseError };
 
+/** Removes a leading UTF-8 byte-order mark, if any. */
+export function stripBom(raw: string): string {
+  return raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+}
+
 export function parseReport(raw: string, format?: Framework): NormalizedTestResult[] {
-  const content = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  const content = stripBom(raw);
   if (content.trim() === '') throw new ReportParseError('empty report');
   const fmt = format ?? detectFormat(content);
   switch (fmt) {

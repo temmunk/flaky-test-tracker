@@ -14,6 +14,8 @@ export const NormalizedTestResult = z.object({
   status: TestStatus,
   durationMs: z.number().int().nonnegative(),
   failureMessage: z.string().max(4096).optional(),
+  /** Report file the result came from; reruns only clear failures within the same report. */
+  report: z.string().max(1024).optional(),
 });
 export type NormalizedTestResult = z.infer<typeof NormalizedTestResult>;
 

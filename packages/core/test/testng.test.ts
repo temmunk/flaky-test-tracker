@@ -46,3 +46,19 @@ describe('parseTestNG value coercion', () => {
     expect(parseTestNG(xml)[0]!.name).toBe('adds [007]');
   });
 });
+
+describe('parseTestNG config failures', () => {
+  it('emits a failing config method as a fail result so dependent skips cannot go green', () => {
+    const r = parseTestNG(fx('config-failure.xml'));
+    const failing = failingTests(r);
+    expect(failing).toHaveLength(1);
+    expect(failing[0]).toMatchObject({
+      framework: 'testng',
+      suite: 'com.example.DbTest',
+      name: 'connect [config]',
+      status: 'fail',
+      failureMessage: 'db down',
+    });
+    expect(r.map((x) => x.name)).toEqual(['connect [config]', 'reads', 'writes']);
+  });
+});

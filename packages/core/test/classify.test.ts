@@ -23,3 +23,21 @@ describe('failingTests', () => {
     expect(failingTests([a, b])).toEqual([b]);
   });
 });
+
+describe('failingTests report grouping', () => {
+  it('a pass in a different report does not clear a fail', () => {
+    const f = { ...r('A', 'fail'), report: 'a.xml' };
+    const p = { ...r('A', 'pass'), report: 'b.xml' };
+    expect(failingTests([f, p])).toEqual([f]);
+  });
+  it('a pass in the same report clears a fail', () => {
+    const f = { ...r('A', 'fail'), report: 'a.xml' };
+    const p = { ...r('A', 'pass'), report: 'a.xml' };
+    expect(failingTests([f, p])).toEqual([]);
+  });
+  it('returns one entry per (identity, report) group', () => {
+    const a = { ...r('A', 'fail'), report: 'a.xml' };
+    const b = { ...r('A', 'fail'), report: 'b.xml' };
+    expect(failingTests([a, b])).toEqual([a, b]);
+  });
+});

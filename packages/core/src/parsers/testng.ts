@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { NormalizedTestResult } from '../schema.js';
-import { truncateMessage } from '../identity.js';
+import { fitField, MAX_NAME_LENGTH, MAX_SUITE_LENGTH, truncateMessage } from '../identity.js';
 import { ReportParseError } from '../errors.js';
 
 type Node = Record<string, unknown>;
@@ -76,11 +76,15 @@ export function parseTestNG(xml: string): NormalizedTestResult[] {
   for (const suite of asNodes((root as Node)['suite']))
     for (const test of asNodes(suite['test']))
       for (const cls of asNodes(test['class'])) {
-        const suiteLabel = attr(cls, 'name') ?? '';
+        const suiteLabel = fitField(attr(cls, 'name') ?? '', MAX_SUITE_LENGTH);
         for (const m of asNodes(cls['test-method'])) {
-          if (attr(m, 'is-config') === 'true') continue;
+          const isConfig = attr(m, 'is-config') === 'true';
           const status = statusOf(m);
           if (status === undefined) continue;
+          // A failed config method (@BeforeClass etc.) makes its dependents SKIP: report it as a
+          // failure so the run cannot go green. Passing/skipped config methods are not tests.
+          if (isConfig && attr(m, 'status') !== 'FAIL') continue;
+          const name = isConfig ? `${attr(m, 'name') ?? ''} [config]` : methodName(m);
           const exc = m['exception'];
           const message =
             typeof exc === 'object' && exc !== null
@@ -89,7 +93,7 @@ export function parseTestNG(xml: string): NormalizedTestResult[] {
           out.push({
             framework: 'testng',
             suite: suiteLabel,
-            name: methodName(m),
+            name: fitField(name, MAX_NAME_LENGTH),
             status,
             durationMs: Math.round(parseFloat(attr(m, 'duration-ms') ?? '0')) || 0,
             ...(message !== undefined ? { failureMessage: message } : {}),

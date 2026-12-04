@@ -1,18 +1,22 @@
 import { testIdentity } from './identity.js';
 import type { NormalizedTestResult } from './schema.js';
 
-/** A test is failing iff it has >=1 fail/error entry and no pass entry (a passing rerun clears it). */
+/**
+ * A test is failing iff it has >=1 fail/error entry and no pass entry within the same report file
+ * (a passing rerun in that report clears it; a pass in another report does not).
+ * Returns one entry (the last failure) per (test identity, report) group.
+ */
 export function failingTests(results: NormalizedTestResult[]): NormalizedTestResult[] {
-  const byTest = new Map<string, { lastFailure?: NormalizedTestResult; passed: boolean }>();
+  const byGroup = new Map<string, { lastFailure?: NormalizedTestResult; passed: boolean }>();
   for (const r of results) {
-    const id = testIdentity(r);
-    const entry = byTest.get(id) ?? { passed: false };
+    const key = `${testIdentity(r)}\0${r.report ?? ''}`;
+    const entry = byGroup.get(key) ?? { passed: false };
     if (r.status === 'pass') entry.passed = true;
     else if (r.status === 'fail' || r.status === 'error') entry.lastFailure = r;
-    byTest.set(id, entry);
+    byGroup.set(key, entry);
   }
   const failing: NormalizedTestResult[] = [];
-  for (const { lastFailure, passed } of byTest.values()) {
+  for (const { lastFailure, passed } of byGroup.values()) {
     if (lastFailure && !passed) failing.push(lastFailure);
   }
   return failing;

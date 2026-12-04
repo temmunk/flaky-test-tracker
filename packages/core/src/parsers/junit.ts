@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { NormalizedTestResult } from '../schema.js';
-import { truncateMessage } from '../identity.js';
+import { fitField, MAX_NAME_LENGTH, MAX_SUITE_LENGTH, truncateMessage } from '../identity.js';
 import { ReportParseError } from '../errors.js';
 
 type Node = Record<string, unknown>;
@@ -39,8 +39,8 @@ function walkSuite(suite: Node, out: NormalizedTestResult[]): void {
   const suiteFile = attr(suite, 'file');
 
   for (const tc of asNodes(suite['testcase'])) {
-    const name = attr(tc, 'name') ?? '';
-    const suiteLabel = attr(tc, 'classname') || suiteName;
+    const name = fitField(attr(tc, 'name') ?? '', MAX_NAME_LENGTH);
+    const suiteLabel = fitField(attr(tc, 'classname') || suiteName, MAX_SUITE_LENGTH);
     const file = attr(tc, 'file') ?? suiteFile;
     const durationMs = Math.round(parseFloat(attr(tc, 'time') ?? '0') * 1000) || 0;
     const entry = (
