@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testng-results total="2">
+  <suite name="Suite1">
+    <test name="Test1">
+      <class name="com.example.SetupTest">
+        <test-method status="PASS" name="setUp" is-config="true" duration-ms="3" />
+        <test-method status="PASS" name="works" duration-ms="4" />
+      </class>
+    </test>
+  </suite>
+</testng-results>
