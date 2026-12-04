@@ -1,0 +1,71 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { jwtVerify, type JWTVerifyGetKey } from "jose";
+import { schema, type Db } from "@flaky/db";
+
+export type AuthResult =
+  | { ok: true; repoId: number; githubRepoId: number }
+  | { ok: false; status: 401 | 403; error: string };
+
+export type AuthDeps = { db: Db; audience: string; jwks: JWTVerifyGetKey };
+
+export const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+const TOKEN_PREFIX = "ftk_";
+
+const unauthorized = (error: string): AuthResult => ({ ok: false, status: 401, error });
+const notInstalled: AuthResult = { ok: false, status: 403, error: "repository not installed" };
+
+export function hashApiToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function generateApiToken(): { token: string; hash: string } {
+  const token = TOKEN_PREFIX + randomBytes(32).toString("base64url");
+  return { token, hash: hashApiToken(token) };
+}
+
+export async function authenticateUpload(authorization: string | null, deps: AuthDeps): Promise<AuthResult> {
+  const match = authorization?.match(/^Bearer\s+(\S+)$/i);
+  if (!match) return unauthorized("missing bearer token");
+  const bearer = match[1]!;
+  return bearer.startsWith(TOKEN_PREFIX) ? authenticateApiToken(bearer, deps.db) : authenticateOidc(bearer, deps);
+}
+
+async function authenticateApiToken(token: string, db: Db): Promise<AuthResult> {
+  const [row] = await db
+    .select({
+      tokenId: schema.repoTokens.id,
+      repoId: schema.repos.id,
+      githubRepoId: schema.repos.githubRepoId,
+      suspendedAt: schema.installations.suspendedAt,
+    })
+    .from(schema.repoTokens)
+    .innerJoin(schema.repos, eq(schema.repos.id, schema.repoTokens.repoId))
+    .innerJoin(schema.installations, eq(schema.installations.id, schema.repos.installationId))
+    .where(and(eq(schema.repoTokens.tokenHash, hashApiToken(token)), isNull(schema.repoTokens.revokedAt)));
+  if (!row) return unauthorized("invalid token");
+  if (row.suspendedAt) return notInstalled;
+  await db.update(schema.repoTokens).set({ lastUsedAt: new Date() }).where(eq(schema.repoTokens.id, row.tokenId));
+  return { ok: true, repoId: row.repoId, githubRepoId: row.githubRepoId };
+}
+
+async function authenticateOidc(token: string, deps: AuthDeps): Promise<AuthResult> {
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(token, deps.jwks, { issuer: GITHUB_OIDC_ISSUER, audience: deps.audience }));
+  } catch {
+    return unauthorized("invalid token");
+  }
+  // GitHub sends repository_id as a string.
+  const claim = payload.repository_id;
+  const githubRepoId = typeof claim === "number" ? claim : typeof claim === "string" && /^\d+$/.test(claim) ? Number(claim) : NaN;
+  if (!Number.isSafeInteger(githubRepoId)) return unauthorized("invalid repository_id claim");
+
+  const [row] = await deps.db
+    .select({ repoId: schema.repos.id, suspendedAt: schema.installations.suspendedAt })
+    .from(schema.repos)
+    .innerJoin(schema.installations, eq(schema.installations.id, schema.repos.installationId))
+    .where(eq(schema.repos.githubRepoId, githubRepoId));
+  if (!row || row.suspendedAt) return notInstalled;
+  return { ok: true, repoId: row.repoId, githubRepoId };
+}
