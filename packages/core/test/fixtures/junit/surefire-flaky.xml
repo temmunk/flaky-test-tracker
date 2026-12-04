@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.FlakyTest" tests="1">
+  <testcase classname="com.example.FlakyTest" name="sometimes" time="0.1">
+    <flakyFailure message="boom 1" type="java.lang.AssertionError">trace 1</flakyFailure>
+    <flakyFailure message="boom 2" type="java.lang.AssertionError">trace 2</flakyFailure>
+  </testcase>
+</testsuite>

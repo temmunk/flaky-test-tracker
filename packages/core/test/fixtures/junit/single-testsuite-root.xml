@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Solo" file="solo.test.js">
+  <testcase name="works" time="0.003"/>
+</testsuite>

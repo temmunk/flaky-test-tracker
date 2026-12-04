@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.BrokenTest" tests="1">
+  <testcase classname="com.example.BrokenTest" name="always" time="0.1">
+    <failure message="still broken" type="java.lang.AssertionError">trace</failure>
+    <rerunFailure message="again 1">trace 1</rerunFailure>
+    <rerunFailure message="again 2">trace 2</rerunFailure>
+  </testcase>
+</testsuite>
