@@ -70,18 +70,25 @@ expect_exit() { # $1 = label, $2 = expected, $3 = actual
 }
 
 echo "--- attempt 1: unquarantined failure must fail the job"
-run_action 1; expect_exit "attempt 1" 1 $?
+OUT="$(run_action 1)"; RC=$?
+echo "$OUT" | tail -n 3
+expect_exit "attempt 1" 1 $RC
+echo "$OUT" | grep -q "verdict: fail" || fail "attempt 1: output lacks \"verdict: fail\""
 
 pnpm --silent --filter @flaky/db exec tsx "$ROOT/scripts/quarantine-test.ts" "$GITHUB_REPO_ID" "subtracts" || fail "quarantine insert"
 
 echo "--- attempt 2: failure is quarantined, job must pass"
-run_action 2; expect_exit "attempt 2" 0 $?
+OUT="$(run_action 2)"; RC=$?
+echo "$OUT" | tail -n 3
+expect_exit "attempt 2" 0 $RC
+echo "$OUT" | grep -q "verdict: pass" || fail "attempt 2: output lacks \"verdict: pass\""
 
 stop_server
 echo "--- attempt 3: server down, must fall back to fail-on-any-failure"
 OUT="$(run_action 3)"; RC=$?
 echo "$OUT"
 expect_exit "attempt 3" 1 $RC
+# Coupled to the fallback reason text in action/src/decide.ts; update both together.
 echo "$OUT" | grep -qi "fallback" || fail "attempt 3: output does not mention fallback"
 
 echo "SMOKE OK"
