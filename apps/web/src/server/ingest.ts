@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   failingTests,
   testIdentity,
@@ -23,6 +24,19 @@ function chunks<T>(items: T[]): T[][] {
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Outcome = { verdict: VerdictResponse; created: { testIds: number[] } | null };
+
+/** Another upload with different results already used this (run, attempt, job, matrix) key. */
+export class UploadConflictError extends Error {
+  override name = "UploadConflictError";
+  constructor() {
+    super("upload key conflict: another upload already used this run/attempt/job/matrix");
+  }
+}
+
+/** sha256 hex of the canonical JSON of the (zod-parsed) results: same input, same digest. */
+export function payloadDigest(results: NormalizedTestResult[]): string {
+  return createHash("sha256").update(JSON.stringify(results)).digest("hex");
+}
 
 export async function ingestUpload(
   db: Db,
@@ -50,7 +64,9 @@ async function ingestInTransaction(tx: Tx, repoId: number, payload: UploadPayloa
   results.forEach((r, i) => {
     if (!byHash.has(hashes[i]!)) byHash.set(hashes[i]!, r);
   });
+  // The verdict always comes from this payload's failures, never from previously stored results.
   const failures = failingTests(results);
+  const digest = payloadDigest(results);
 
   const inserted = await tx
     .insert(schema.runs)
@@ -66,13 +82,14 @@ async function ingestInTransaction(tx: Tx, repoId: number, payload: UploadPayloa
       runAttempt: context.runAttempt,
       totalTests: byHash.size,
       totalFailures: failures.length,
+      payloadSha256: digest,
     })
     .onConflictDoNothing()
     .returning({ id: schema.runs.id });
 
   if (inserted.length === 0) {
     const [existing] = await tx
-      .select({ id: schema.runs.id })
+      .select({ id: schema.runs.id, payloadSha256: schema.runs.payloadSha256 })
       .from(schema.runs)
       .where(
         and(
@@ -83,7 +100,10 @@ async function ingestInTransaction(tx: Tx, repoId: number, payload: UploadPayloa
           eq(schema.runs.matrix, context.matrix),
         ),
       );
-    return { verdict: await verdictFromStored(tx, repoId, existing!.id), created: null };
+    if (!existing || existing.payloadSha256 !== digest) throw new UploadConflictError();
+    // Idempotent replay: nothing is written or enqueued; quarantine state is read fresh.
+    const testIdByHash = await existingTestIds(tx, repoId, failures);
+    return { verdict: await buildVerdict(tx, repoId, existing.id, byHash.size, failures, testIdByHash), created: null };
   }
   const runId = inserted[0]!.id;
 
@@ -145,36 +165,19 @@ async function ingestInTransaction(tx: Tx, repoId: number, payload: UploadPayloa
   return { verdict, created: { testIds: [...testIdByHash.values()] } };
 }
 
-async function verdictFromStored(tx: Tx, repoId: number, runId: number): Promise<VerdictResponse> {
-  const rows = await tx
-    .select({
-      testId: schema.tests.id,
-      framework: schema.tests.framework,
-      suite: schema.tests.suite,
-      name: schema.tests.name,
-      status: schema.testResults.status,
-      durationMs: schema.testResults.durationMs,
-      failureMessage: schema.testResults.failureMessage,
-    })
-    .from(schema.testResults)
-    .innerJoin(schema.tests, eq(schema.tests.id, schema.testResults.testId))
-    .where(and(eq(schema.testResults.runId, runId), eq(schema.testResults.repoId, repoId)))
-    .orderBy(asc(schema.testResults.id));
-
+async function existingTestIds(tx: Tx, repoId: number, failures: NormalizedTestResult[]): Promise<Map<string, number>> {
   const testIdByHash = new Map<string, number>();
-  const results = rows.map((row) => {
-    const r = {
-      framework: row.framework,
-      suite: row.suite,
-      name: row.name,
-      status: row.status,
-      durationMs: row.durationMs ?? 0,
-      ...(row.failureMessage !== null ? { failureMessage: row.failureMessage } : {}),
-    } as NormalizedTestResult;
-    testIdByHash.set(testIdentity(r), row.testId);
-    return r;
-  });
-  return buildVerdict(tx, repoId, runId, testIdByHash.size, failingTests(results), testIdByHash);
+  const hashes = [...new Set(failures.map((f) => testIdentity(f)))];
+  for (const batch of chunks(hashes)) {
+    const rows = await tx
+      .select({ id: schema.tests.id, identityHash: schema.tests.identityHash })
+      .from(schema.tests)
+      .where(and(eq(schema.tests.repoId, repoId), inArray(schema.tests.identityHash, batch)));
+    for (const row of rows) testIdByHash.set(row.identityHash, row.id);
+  }
+  // Same digest means the first upload stored these tests; anything else is corrupt state.
+  if (testIdByHash.size !== hashes.length) throw new Error("replayed upload references unknown tests");
+  return testIdByHash;
 }
 
 async function buildVerdict(

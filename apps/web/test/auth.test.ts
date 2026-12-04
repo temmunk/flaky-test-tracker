@@ -46,6 +46,35 @@ describe("authenticateUpload", () => {
     });
   });
 
+  it("returns the run binding from run_id/run_attempt claims", async () => {
+    const { repoId } = await seedRepo(db, { githubRepoId: 424243 });
+    const jwt = await new SignJWT({ repository_id: "424243", run_id: "987654321", run_attempt: "2" })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    expect(await authenticateUpload(`Bearer ${jwt}`, deps)).toEqual({
+      ok: true,
+      repoId,
+      githubRepoId: 424243,
+      oidc: { runId: 987654321, runAttempt: 2 },
+    });
+  });
+
+  it("rejects a token with a malformed or partial run binding", async () => {
+    await seedRepo(db, { githubRepoId: 424244 });
+    for (const claims of [{ run_id: "abc", run_attempt: "1" }, { run_id: "5" }]) {
+      const jwt = await new SignJWT({ repository_id: "424244", ...claims })
+        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setIssuer(ISSUER)
+        .setAudience(AUDIENCE)
+        .setExpirationTime("5m")
+        .sign(privateKey);
+      expect(await authenticateUpload(`Bearer ${jwt}`, deps)).toMatchObject({ ok: false, status: 401 });
+    }
+  });
+
   it("rejects wrong audience", async () => {
     await seedRepo(db, { githubRepoId: 1001 });
     const jwt = await sign({ repositoryId: "1001", audience: "https://other" });

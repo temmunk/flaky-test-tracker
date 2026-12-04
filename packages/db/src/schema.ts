@@ -97,6 +97,8 @@ export const runs = pgTable(
     runAttempt: integer("run_attempt").notNull(),
     totalTests: integer("total_tests").notNull().default(0),
     totalFailures: integer("total_failures").notNull().default(0),
+    /** sha256 hex of the uploaded results; tells an idempotent replay from a conflicting re-upload. */
+    payloadSha256: text("payload_sha256").notNull().default(""),
     createdAt: createdAt(),
   },
   (t) => [

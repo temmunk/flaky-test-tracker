@@ -1,0 +1,1 @@
+ALTER TABLE "runs" ADD COLUMN "payload_sha256" text DEFAULT '' NOT NULL;

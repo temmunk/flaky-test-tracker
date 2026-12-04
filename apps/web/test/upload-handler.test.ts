@@ -13,6 +13,7 @@ let db: Db;
 let close: () => Promise<void>;
 let deps: Parameters<typeof handleUploadRequest>[1];
 let runCounter = 5000;
+let signingKey: CryptoKey;
 
 class FakeQueue implements JobQueue {
   calls: { name: JobName; data: Record<string, unknown> }[] = [];
@@ -24,6 +25,7 @@ class FakeQueue implements JobQueue {
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
   const pair = await generateKeyPair("RS256");
+  signingKey = pair.privateKey;
   const jwk = { ...(await exportJWK(pair.publicKey)), alg: "RS256", kid: "k1" };
   deps = { db, audience: "https://flaky.example.com", jwks: createLocalJWKSet({ keys: [jwk] }), queue: new FakeQueue() };
 });
@@ -62,7 +64,63 @@ function request(body: BodyInit | null, headers: Record<string, string>) {
 }
 const gz = (v: unknown) => gzipSync(Buffer.from(JSON.stringify(v)));
 
+async function oidcToken(claims: Record<string, string>) {
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setIssuer("https://token.actions.githubusercontent.com")
+    .setAudience(deps.audience)
+    .setExpirationTime("5m")
+    .sign(signingKey);
+}
+
 describe("handleUploadRequest", () => {
+  it("returns 409 for a conflicting re-upload under the same key and keeps the first upload", async () => {
+    const { repoId, token } = await seedWithToken(7020);
+    const first = payload(7020);
+    const headers = { "content-encoding": "gzip", authorization: `Bearer ${token}` };
+    expect((await handleUploadRequest(request(gz(first), headers), deps)).status).toBe(200);
+    const second = { ...first, results: [{ framework: "junit", suite: "S", name: "t1", status: "fail", durationMs: 5 }] };
+    const res = await handleUploadRequest(request(gz(second), headers), deps);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error:
+        "upload key conflict: another upload already used this run/attempt/job/matrix — set the `matrix` input for matrix jobs",
+    });
+    const rows = await db.select().from(schema.testResults).where(eq(schema.testResults.repoId, repoId));
+    expect(rows.map((r) => r.status)).toEqual(["pass"]);
+  });
+
+  it("accepts an OIDC upload whose run id and attempt match the token", async () => {
+    await seedRepo(db, { githubRepoId: 7021 });
+    const p = payload(7021);
+    const jwt = await oidcToken({ repository_id: "7021", run_id: String(p.context.runId), run_attempt: "1" });
+    const res = await handleUploadRequest(
+      request(gz(p), { "content-encoding": "gzip", authorization: `Bearer ${jwt}` }),
+      deps,
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects an OIDC upload for another run or attempt with 403 and ingests nothing", async () => {
+    const { repoId } = await seedRepo(db, { githubRepoId: 7022 });
+    for (const claims of [
+      { run_id: "1", run_attempt: "1" },
+      { run_id: "RUN", run_attempt: "2" },
+    ]) {
+      const p = payload(7022);
+      const runId = claims.run_id === "RUN" ? String(p.context.runId) : claims.run_id;
+      const jwt = await oidcToken({ repository_id: "7022", run_id: runId, run_attempt: claims.run_attempt });
+      const res = await handleUploadRequest(
+        request(gz(p), { "content-encoding": "gzip", authorization: `Bearer ${jwt}` }),
+        deps,
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "run mismatch" });
+    }
+    const [{ n }] = await db.select({ n: count() }).from(schema.runs).where(eq(schema.runs.repoId, repoId));
+    expect(n).toBe(0);
+  });
+
   it("accepts a valid gzip upload and returns a verdict", async () => {
     const { token } = await seedWithToken(7001);
     const res = await handleUploadRequest(

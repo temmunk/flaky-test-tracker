@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { testIdentity, type NormalizedTestResult, type UploadPayload } from "@flaky/core";
 import { schema, type Db } from "@flaky/db";
 import { createTestDb, seedRepo } from "@flaky/db/testing";
-import { ingestUpload, type JobName, type JobQueue } from "../src/server/ingest";
+import { ingestUpload, UploadConflictError, type JobName, type JobQueue } from "../src/server/ingest";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -126,6 +126,44 @@ describe("ingestUpload", () => {
     const second = await ingestUpload(db, new FakeQueue(), repoId, p);
     expect(second.verdict).toBe("pass");
     expect(second.quarantined).toHaveLength(1);
+  });
+
+  it("rejects a conflicting re-upload under the same key and stores nothing from it", async () => {
+    const { repoId } = await seedRepo(db);
+    const q = new FakeQueue();
+    const first = payload([result("a", "pass"), result("b", "pass")]);
+    expect((await ingestUpload(db, q, repoId, first)).verdict).toBe("pass");
+    const callsAfterFirst = q.calls.length;
+    const second = { ...first, results: [result("a", "pass"), result("b", "fail"), result("new", "fail")] };
+    await expect(ingestUpload(db, q, repoId, second)).rejects.toBeInstanceOf(UploadConflictError);
+    const rows = await db.select().from(schema.testResults).where(eq(schema.testResults.repoId, repoId));
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.status === "pass")).toBe(true);
+    const tests = await db.select().from(schema.tests).where(eq(schema.tests.repoId, repoId));
+    expect(tests.map((t) => t.name).sort()).toEqual(["a", "b"]);
+    expect(q.calls.length).toBe(callsAfterFirst);
+  });
+
+  it("stores the payload digest on the run", async () => {
+    const { repoId } = await seedRepo(db);
+    await ingestUpload(db, new FakeQueue(), repoId, payload([result("a", "pass")]));
+    const [run] = await db.select().from(schema.runs).where(eq(schema.runs.repoId, repoId));
+    expect(run!.payloadSha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("a pass in another report does not clear a failure (server verdict)", async () => {
+    const { repoId } = await seedRepo(db);
+    const v = await ingestUpload(
+      db,
+      new FakeQueue(),
+      repoId,
+      payload([
+        { ...result("a", "fail"), report: "one.xml" },
+        { ...result("a", "pass"), report: "two.xml" },
+      ]),
+    );
+    expect(v.verdict).toBe("fail");
+    expect(v.unquarantined.map((f) => f.name)).toEqual(["a"]);
   });
 
   it("does not list a rerun-pass test, and stores both rows", async () => {
