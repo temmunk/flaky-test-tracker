@@ -11,6 +11,8 @@ const ARRAY_TAGS = new Set([
 
 const parser = new XMLParser({
   ignoreAttributes: false,
+  parseTagValue: false,
+  parseAttributeValue: false,
   attributeNamePrefix: '@_',
   textNodeName: '#text',
   isArray: (name) => ARRAY_TAGS.has(name),

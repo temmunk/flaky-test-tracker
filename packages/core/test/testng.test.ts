@@ -36,3 +36,13 @@ describe('parseTestNG', () => {
     expect(() => parseTestNG('<testng-results><suite name="a">')).toThrow(ReportParseError);
   });
 });
+
+describe('parseTestNG value coercion', () => {
+  it('keeps numeric-looking param values verbatim', () => {
+    const xml = `<testng-results><suite name="s"><test name="t"><class name="C">
+      <test-method status="PASS" name="adds" duration-ms="1">
+        <params><param index="0"><value><![CDATA[007]]></value></param></params>
+      </test-method></class></test></suite></testng-results>`;
+    expect(parseTestNG(xml)[0]!.name).toBe('adds [007]');
+  });
+});
