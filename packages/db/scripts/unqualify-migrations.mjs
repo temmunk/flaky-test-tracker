@@ -4,5 +4,5 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 const dir = new URL("../drizzle/", import.meta.url);
 for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql"))) {
   const p = new URL(f, dir);
-  writeFileSync(p, readFileSync(p, "utf8").replaceAll('"public".', ""));
+  writeFileSync(p, readFileSync(p, "utf8").replaceAll('REFERENCES "public".', "REFERENCES "));
 }

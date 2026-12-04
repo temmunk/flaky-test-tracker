@@ -1,7 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql } from "drizzle-orm";
 import { quarantine, tests } from "../src/index.js";
 import { createTestDb, seedRepo } from "./helpers.js";
+
+function pgCode(err: unknown): unknown {
+  const e = err as { code?: unknown; cause?: { code?: unknown } };
+  return e?.code ?? e?.cause?.code;
+}
+
+async function sqlState(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (err) {
+    return pgCode(err);
+  }
+  return undefined;
+}
 
 describe("schema", () => {
   let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -22,7 +35,7 @@ describe("schema", () => {
     const { repoId } = await seedRepo(t.db);
     const row = { repoId, identityHash: "h", framework: "junit", suite: "s", name: "n" };
     await t.db.insert(tests).values(row);
-    await expect(t.db.insert(tests).values(row)).rejects.toThrow();
+    expect(await sqlState(t.db.insert(tests).values(row))).toBe("23505");
   });
 
   it("rejects two active quarantine rows for one test", async () => {
@@ -33,8 +46,8 @@ describe("schema", () => {
       .returning();
     const q = { testId: test!.id, repoId, active: true, source: "auto" };
     await t.db.insert(quarantine).values(q);
-    await expect(t.db.insert(quarantine).values(q)).rejects.toThrow();
-    await t.db.insert(quarantine).values({ ...q, active: false });
-    expect(await t.db.execute(sql`select 1`)).toBeDefined();
+    expect(await sqlState(t.db.insert(quarantine).values(q))).toBe("23505");
+    // partial unique index only covers active rows
+    await expect(t.db.insert(quarantine).values({ ...q, active: false })).resolves.toBeDefined();
   });
 });

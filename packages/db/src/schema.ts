@@ -18,7 +18,16 @@ const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAs
 const fk = (name: string) => bigint(name, { mode: "number" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export const DEFAULT_REPO_SETTINGS = {
+export type RepoSettings = {
+  autoQuarantine: boolean;
+  threshold: number;
+  minFlakyCommits: number;
+  commentEnabled: boolean;
+  windowDays: number;
+  brokenStreak: number;
+};
+
+export const DEFAULT_REPO_SETTINGS: RepoSettings = {
   autoQuarantine: true,
   threshold: 0.05,
   minFlakyCommits: 2,
@@ -43,7 +52,7 @@ export const repos = pgTable("repos", {
   githubRepoId: bigint("github_repo_id", { mode: "number" }).notNull().unique(),
   fullName: text("full_name").notNull(),
   defaultBranch: text("default_branch").notNull(),
-  settings: jsonb("settings").notNull().default(DEFAULT_REPO_SETTINGS),
+  settings: jsonb("settings").$type<RepoSettings>().notNull().default(DEFAULT_REPO_SETTINGS),
   createdAt: createdAt(),
 });
 
