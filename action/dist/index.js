@@ -28091,6 +28091,9 @@ function create(patterns, options) {
 // src/index.ts
 var import_promises = require("node:fs/promises");
 
+// src/main.ts
+var import_node_path = require("node:path");
+
 // ../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
@@ -47818,7 +47821,9 @@ var NormalizedTestResult = external_exports.object({
   file: external_exports.string().max(1024).optional(),
   status: TestStatus,
   durationMs: external_exports.number().int().nonnegative(),
-  failureMessage: external_exports.string().max(4096).optional()
+  failureMessage: external_exports.string().max(4096).optional(),
+  /** Report file the result came from; reruns only clear failures within the same report. */
+  report: external_exports.string().max(1024).optional()
 });
 var UploadContext = external_exports.object({
   repository: external_exports.string(),
@@ -47850,25 +47855,35 @@ var VerdictResponse = external_exports.object({
 // ../packages/core/src/identity.ts
 var import_node_crypto = require("node:crypto");
 var MAX_MESSAGE_LENGTH = 4096;
+var MAX_SUITE_LENGTH = 1024;
+var MAX_NAME_LENGTH = 2048;
 function testIdentity(r) {
   return (0, import_node_crypto.createHash)("sha256").update(`${r.framework}\0${r.suite}\0${r.name}`).digest("hex");
 }
 function truncateMessage(msg2) {
   return msg2 === void 0 ? void 0 : msg2.slice(0, MAX_MESSAGE_LENGTH);
 }
+function fitField(value, max) {
+  if (value.length <= max) return value;
+  const suffix = `\u2026#${(0, import_node_crypto.createHash)("sha256").update(value).digest("hex").slice(0, 8)}`;
+  let cut = max - suffix.length;
+  const code = value.charCodeAt(cut - 1);
+  if (code >= 55296 && code <= 56319) cut--;
+  return value.slice(0, cut) + suffix;
+}
 
 // ../packages/core/src/classify.ts
 function failingTests(results) {
-  const byTest = /* @__PURE__ */ new Map();
+  const byGroup = /* @__PURE__ */ new Map();
   for (const r of results) {
-    const id = testIdentity(r);
-    const entry = byTest.get(id) ?? { passed: false };
+    const key = `${testIdentity(r)}\0${r.report ?? ""}`;
+    const entry = byGroup.get(key) ?? { passed: false };
     if (r.status === "pass") entry.passed = true;
     else if (r.status === "fail" || r.status === "error") entry.lastFailure = r;
-    byTest.set(id, entry);
+    byGroup.set(key, entry);
   }
   const failing = [];
-  for (const { lastFailure, passed } of byTest.values()) {
+  for (const { lastFailure, passed } of byGroup.values()) {
     if (lastFailure && !passed) failing.push(lastFailure);
   }
   return failing;
@@ -52100,8 +52115,8 @@ function walkSuite(suite, out) {
   const suiteName = attr(suite, "name") ?? "";
   const suiteFile = attr(suite, "file");
   for (const tc of asNodes(suite["testcase"])) {
-    const name = attr(tc, "name") ?? "";
-    const suiteLabel = attr(tc, "classname") || suiteName;
+    const name = fitField(attr(tc, "name") ?? "", MAX_NAME_LENGTH);
+    const suiteLabel = fitField(attr(tc, "classname") || suiteName, MAX_SUITE_LENGTH);
     const file2 = attr(tc, "file") ?? suiteFile;
     const durationMs = Math.round(parseFloat(attr(tc, "time") ?? "0") * 1e3) || 0;
     const entry = (status, failureMessage) => ({
@@ -52204,17 +52219,19 @@ function parseTestNG(xml) {
   for (const suite of asNodes2(root["suite"]))
     for (const test of asNodes2(suite["test"]))
       for (const cls of asNodes2(test["class"])) {
-        const suiteLabel = attr2(cls, "name") ?? "";
+        const suiteLabel = fitField(attr2(cls, "name") ?? "", MAX_SUITE_LENGTH);
         for (const m of asNodes2(cls["test-method"])) {
-          if (attr2(m, "is-config") === "true") continue;
+          const isConfig = attr2(m, "is-config") === "true";
           const status = statusOf(m);
           if (status === void 0) continue;
+          if (isConfig && attr2(m, "status") !== "FAIL") continue;
+          const name = isConfig ? `${attr2(m, "name") ?? ""} [config]` : methodName(m);
           const exc = m["exception"];
           const message = typeof exc === "object" && exc !== null ? truncateMessage(textOf(exc["message"])) : void 0;
           out.push({
             framework: "testng",
             suite: suiteLabel,
-            name: methodName(m),
+            name: fitField(name, MAX_NAME_LENGTH),
             status,
             durationMs: Math.round(parseFloat(attr2(m, "duration-ms") ?? "0")) || 0,
             ...message !== void 0 ? { failureMessage: message } : {}
@@ -52240,7 +52257,7 @@ function parseCucumber(json2) {
   }
   const out = [];
   for (const feature of nodes(doc)) {
-    const suite = str(feature["name"]) ?? "";
+    const suite = fitField(str(feature["name"]) ?? "", MAX_SUITE_LENGTH);
     const file2 = str(feature["uri"]);
     const scenarios = nodes(feature["elements"]).filter((e) => e["type"] === "scenario");
     const totals = /* @__PURE__ */ new Map();
@@ -52253,15 +52270,15 @@ function parseCucumber(json2) {
       const base = str(s["name"]) ?? "";
       const k = (seen.get(base) ?? 0) + 1;
       seen.set(base, k);
-      const name = (totals.get(base) ?? 0) > 1 ? `${base} #${k}` : base;
+      const name = fitField((totals.get(base) ?? 0) > 1 ? `${base} #${k}` : base, MAX_NAME_LENGTH);
       const results = [...nodes(s["before"]), ...nodes(s["steps"]), ...nodes(s["after"])].map((x) => x["result"]).filter(isNode);
       const statuses = results.map((r) => r["status"]);
-      const status = statuses.includes("failed") ? "fail" : statuses.some((x) => x === "undefined" || x === "pending" || x === "skipped") ? "skip" : "pass";
+      const status = statuses.some((x) => x === "failed" || x === "ambiguous") ? "fail" : statuses.every((x) => x === "passed") ? "pass" : "skip";
       const nanos = results.reduce(
         (sum, r) => sum + (typeof r["duration"] === "number" ? r["duration"] : 0),
         0
       );
-      const failed = results.find((r) => r["status"] === "failed");
+      const failed = results.find((r) => r["status"] === "failed" || r["status"] === "ambiguous");
       const message = truncateMessage(str(failed?.["error_message"]));
       out.push({
         framework: "cucumber",
@@ -52286,8 +52303,11 @@ function detectFormat(content) {
 }
 
 // ../packages/core/src/parsers/index.ts
+function stripBom(raw) {
+  return raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw;
+}
 function parseReport(raw, format) {
-  const content = raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw;
+  const content = stripBom(raw);
   if (content.trim() === "") throw new ReportParseError("empty report");
   const fmt = format ?? detectFormat(content);
   switch (fmt) {
@@ -52338,14 +52358,24 @@ function isForkPullRequest(gh2) {
 // src/decide.ts
 function decideOutcome(input2) {
   if (input2.filesFound === 0) return { fail: true, reason: "no test result files found" };
+  if (input2.corruptReports.length > 0) {
+    return { fail: true, reason: `result file could not be parsed: ${input2.corruptReports[0]}` };
+  }
   if (input2.filesParsed === 0) return { fail: true, reason: "no result file could be parsed" };
   const failing = failingTests(input2.results);
   if (input2.testOutcome === "failure" && failing.length === 0) {
     return { fail: true, reason: "test step failed but no failing tests were reported" };
   }
   if (input2.verdict) {
-    const fail = input2.verdict.verdict !== "pass";
-    return { fail, reason: `flaky-tracker verdict: ${input2.verdict.verdict}` };
+    if (input2.verdict.verdict !== "pass") {
+      return { fail: true, reason: `flaky-tracker verdict: ${input2.verdict.verdict}` };
+    }
+    const quarantined = new Set(input2.verdict.quarantined.map((q) => `${q.suite}\0${q.name}`));
+    const uncovered = failing.find((t) => !quarantined.has(`${t.suite}\0${t.name}`));
+    if (uncovered) {
+      return { fail: true, reason: `server verdict does not cover local failure: ${uncovered.suite} ${uncovered.name}` };
+    }
+    return { fail: false, reason: "flaky-tracker verdict: pass" };
   }
   return {
     fail: failing.length > 0,
@@ -52400,6 +52430,15 @@ async function uploadResults(opts) {
 
 // src/main.ts
 var FORMATS = /* @__PURE__ */ new Set(["junit", "testng", "cucumber"]);
+var MAX_REPORT_LENGTH = 1024;
+function reportLabel(p, workspace) {
+  if (workspace && (0, import_node_path.isAbsolute)(p)) {
+    const rel = (0, import_node_path.relative)(workspace, p);
+    const outside = rel === "" || /^\.\.(?:[\\/]|$)/.test(rel) || (0, import_node_path.isAbsolute)(rel);
+    if (!outside) return fitField(rel.replaceAll("\\", "/"), MAX_REPORT_LENGTH);
+  }
+  return fitField(p, MAX_REPORT_LENGTH);
+}
 var msg = (e) => e instanceof Error ? e.message : String(e);
 function describeError(e) {
   const base = msg(e);
@@ -52437,13 +52476,17 @@ async function run(deps) {
     const paths = await deps.globFiles(patterns);
     const results = [];
     let filesParsed = 0;
+    const corruptReports = [];
     for (const p of paths) {
+      const content = await deps.readFile(p);
       try {
-        results.push(...parseReport(await deps.readFile(p), format));
+        const report = reportLabel(p, deps.workspace);
+        results.push(...parseReport(content, format).map((r) => ({ ...r, report })));
         filesParsed++;
       } catch (err) {
         if (!(err instanceof ReportParseError)) throw err;
         core.warning(`could not parse ${p}: ${err.message}`);
+        if (detectFormat(stripBom(content)) !== null) corruptReports.push(p);
       }
     }
     let verdict = null;
@@ -52472,6 +52515,7 @@ async function run(deps) {
     const decision = decideOutcome({
       filesFound: paths.length,
       filesParsed,
+      corruptReports,
       results,
       testOutcome: core.getInput("test-outcome") || void 0,
       verdict
@@ -52520,5 +52564,6 @@ void run({
     return globber.glob();
   },
   readFile: (p) => (0, import_promises.readFile)(p, "utf8"),
-  fetch
+  fetch,
+  workspace: process.env.GITHUB_WORKSPACE
 });

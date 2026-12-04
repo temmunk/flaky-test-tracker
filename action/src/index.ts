@@ -37,4 +37,5 @@ void run({
   },
   readFile: (p) => readFile(p, 'utf8'),
   fetch,
+  workspace: process.env.GITHUB_WORKSPACE,
 });

@@ -18,6 +18,13 @@ pnpm smoke                         # local end-to-end upload smoke; prints SMOKE
 Action (`action/dist/index.js`) against it, and checks the quarantine-aware exit codes and the
 server-down fallback. It stops the server when it finishes.
 
+## Matrix jobs
+
+Uploads are idempotent on `(repo, run, attempt, job, matrix)`. Matrix jobs must set the Action's `matrix`
+input to something unique per cell, e.g. `matrix: ${{ toJSON(matrix) }}`. Without it, a second cell's
+upload with different results is rejected (HTTP 409), and that job falls back to plain pass/fail.
+See [action/README.md](action/README.md).
+
 ## Environment variables
 
 - `FLAKY_DATABASE_URL`: Postgres connection string. Default `postgres://flaky:flaky@localhost:5432/flaky`.

@@ -1,4 +1,5 @@
 import type { VerdictResponse } from '@flaky/core';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { GitHubContextLike } from '../src/context.js';
 import { run, type ActionDeps } from '../src/main.js';
@@ -147,6 +148,43 @@ describe('run', () => {
     expect(core.warning).toHaveBeenCalledWith(expect.stringContaining('bad.xml'));
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it('fails the job on a truncated report even when the other failures are quarantined, and still uploads', async () => {
+    const { deps, core, fetchFn, outputs } = setup({
+      files: { 'truncated.xml': '<testsuite name="S"><testcase classname="S" name="x">', 'ok.xml': JUNIT_FAIL },
+    });
+    await run(deps);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(core.setFailed).toHaveBeenCalledWith('result file could not be parsed: truncated.xml');
+    expect(outputs.verdict).toBe('fail');
+  });
+
+  it('skips a non-report XML file with a warning and passes', async () => {
+    const { deps, core } = setup({
+      files: { 'pom.xml': '<project><modelVersion>4.0.0</modelVersion></project>', 'ok.xml': JUNIT_OK },
+      fetch: vi.fn(async () => resp(200, { ...verdict('pass'), unquarantined: [] })) as unknown as typeof fetch,
+    });
+    await run(deps);
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining('pom.xml'));
+    expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  it('tags each result with its report path relative to the workspace', async () => {
+    const { deps, fetchFn } = setup({ files: { '/ws/a/r.xml': JUNIT_FAIL, '/elsewhere/s.xml': JUNIT_OK } });
+    deps.workspace = '/ws';
+    await run(deps);
+    const body = (fetchFn as any).mock.calls[0][1].body as Buffer;
+    const sent = JSON.parse(gunzipSync(body).toString('utf8'));
+    expect(sent.results.map((x: { report?: string }) => x.report)).toEqual(['a/r.xml', '/elsewhere/s.xml']);
+  });
+
+  it('fails when the server says pass but a local failure is not quarantined', async () => {
+    const { deps, core } = setup({
+      fetch: vi.fn(async () => resp(200, { ...verdict('pass'), unquarantined: [] })) as unknown as typeof fetch,
+    });
+    await run(deps);
+    expect(core.setFailed).toHaveBeenCalledWith('server verdict does not cover local failure: S a');
   });
 
   it('honours an explicit format instead of auto-detecting', async () => {

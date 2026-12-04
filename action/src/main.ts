@@ -1,5 +1,6 @@
+import { isAbsolute, relative } from 'node:path';
 import {
-  failingTests, parseReport, ReportParseError, UploadPayload,
+  detectFormat, failingTests, fitField, parseReport, ReportParseError, stripBom, UploadPayload,
   type Framework, type NormalizedTestResult, type VerdictResponse,
 } from '@flaky/core';
 import { buildUploadContext, isForkPullRequest, type GitHubContextLike } from './context.js';
@@ -31,9 +32,22 @@ export type ActionDeps = {
   fetch: typeof fetch;
   /** Backoff sleep, injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** GITHUB_WORKSPACE; report paths inside it are recorded relative to it. */
+  workspace?: string;
 };
 
 const FORMATS = new Set<string>(['junit', 'testng', 'cucumber']);
+const MAX_REPORT_LENGTH = 1024;
+
+/** The report label stored on each result: workspace-relative when the file is inside the workspace. */
+function reportLabel(p: string, workspace: string | undefined): string {
+  if (workspace && isAbsolute(p)) {
+    const rel = relative(workspace, p);
+    const outside = rel === '' || /^\.\.(?:[\\/]|$)/.test(rel) || isAbsolute(rel);
+    if (!outside) return fitField(rel.replaceAll('\\', '/'), MAX_REPORT_LENGTH);
+  }
+  return fitField(p, MAX_REPORT_LENGTH);
+}
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Error message plus the underlying cause (message/code) when present; never headers. */
@@ -76,13 +90,19 @@ export async function run(deps: ActionDeps): Promise<void> {
     const paths = await deps.globFiles(patterns);
     const results: NormalizedTestResult[] = [];
     let filesParsed = 0;
+    const corruptReports: string[] = [];
     for (const p of paths) {
+      const content = await deps.readFile(p);
       try {
-        results.push(...parseReport(await deps.readFile(p), format));
+        const report = reportLabel(p, deps.workspace);
+        results.push(...parseReport(content, format).map((r) => ({ ...r, report })));
         filesParsed++;
       } catch (err) {
         if (!(err instanceof ReportParseError)) throw err;
         core.warning(`could not parse ${p}: ${err.message}`);
+        // A file that looks like a report but does not parse may hide failures: fail the job.
+        // Anything else (e.g. a pom.xml matched by the glob) is just skipped.
+        if (detectFormat(stripBom(content)) !== null) corruptReports.push(p);
       }
     }
 
@@ -109,6 +129,7 @@ export async function run(deps: ActionDeps): Promise<void> {
     const decision = decideOutcome({
       filesFound: paths.length,
       filesParsed,
+      corruptReports,
       results,
       testOutcome: core.getInput('test-outcome') || undefined,
       verdict,

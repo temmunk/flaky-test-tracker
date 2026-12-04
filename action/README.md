@@ -22,11 +22,27 @@ steps:
 
 Authentication uses a GitHub OIDC token by default (`id-token: write`), or an `api-token` (`ftk_...`).
 
+## Matrix jobs
+
+Each upload is keyed by run, attempt, job and `matrix`. Matrix jobs share a job name, so they **must**
+set a unique `matrix` input, for example:
+
+```yaml
+    with:
+      matrix: ${{ toJSON(matrix) }}   # or any label unique per matrix cell
+```
+
+Without it, the second matrix cell's upload collides with the first: the server rejects it (409 upload
+key conflict), and that job falls back to plain pass/fail (any failing test fails it; quarantine is not
+applied).
+
 ## Failure behaviour
 
 The action fails closed. If the upload is impossible (outage, auth error, invalid response) it warns
 and falls back to plain pass/fail: the job fails if any test failed. It also fails if no result files
-are found or none can be parsed.
+are found or none can be parsed, if any file that looks like a report (JUnit/TestNG/Cucumber) cannot be
+parsed (files the glob matches that are not reports, e.g. `pom.xml`, are skipped with a warning), and
+if the server says "pass" but a locally failing test is not in its quarantined list.
 
 ## Fork pull requests
 

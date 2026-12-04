@@ -15,7 +15,7 @@ inputs:
     description: API token (ftk_...). If omitted, a GitHub OIDC token is used.
     required: false
   matrix:
-    description: Identifier of the matrix cell, to keep parallel jobs distinct.
+    description: Identifier of the matrix cell. Required for matrix jobs (e.g. toJSON(matrix)); without it their uploads collide, are rejected, and the job falls back to plain pass/fail.
     required: false
     default: ''
   test-outcome:

@@ -5,6 +5,8 @@ export type Decision = { fail: boolean; reason: string };
 export function decideOutcome(input: {
   filesFound: number;
   filesParsed: number;
+  /** Files that look like a report (format detected) but could not be parsed. */
+  corruptReports: string[];
   results: NormalizedTestResult[];
   /** `steps.<id>.outcome` passed by the user, optional. */
   testOutcome: string | undefined;
@@ -12,6 +14,9 @@ export function decideOutcome(input: {
   verdict: VerdictResponse | null;
 }): Decision {
   if (input.filesFound === 0) return { fail: true, reason: 'no test result files found' };
+  if (input.corruptReports.length > 0) {
+    return { fail: true, reason: `result file could not be parsed: ${input.corruptReports[0]}` };
+  }
   if (input.filesParsed === 0) return { fail: true, reason: 'no result file could be parsed' };
 
   const failing = failingTests(input.results);
@@ -21,8 +26,16 @@ export function decideOutcome(input: {
 
   if (input.verdict) {
     // Fail closed: anything other than an explicit 'pass' fails.
-    const fail = input.verdict.verdict !== 'pass';
-    return { fail, reason: `flaky-tracker verdict: ${input.verdict.verdict}` };
+    if (input.verdict.verdict !== 'pass') {
+      return { fail: true, reason: `flaky-tracker verdict: ${input.verdict.verdict}` };
+    }
+    // Defence in depth: a pass must cover every failure seen locally by quarantining it.
+    const quarantined = new Set(input.verdict.quarantined.map((q) => `${q.suite}\0${q.name}`));
+    const uncovered = failing.find((t) => !quarantined.has(`${t.suite}\0${t.name}`));
+    if (uncovered) {
+      return { fail: true, reason: `server verdict does not cover local failure: ${uncovered.suite} ${uncovered.name}` };
+    }
+    return { fail: false, reason: 'flaky-tracker verdict: pass' };
   }
 
   return {
