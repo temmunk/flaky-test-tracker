@@ -1,0 +1,37 @@
+name: Flaky Tracker
+description: Upload test results and gate CI on a quarantine-aware verdict.
+inputs:
+  files:
+    description: Newline- or comma-separated globs of test result files (JUnit XML, TestNG XML, Cucumber JSON).
+    required: true
+  format:
+    description: Report format - auto, junit, testng or cucumber.
+    required: false
+    default: auto
+  api-url:
+    description: Base URL of the Flaky Tracker server.
+    required: true
+  api-token:
+    description: API token (ftk_...). If omitted, a GitHub OIDC token is used.
+    required: false
+  matrix:
+    description: Identifier of the matrix cell, to keep parallel jobs distinct.
+    required: false
+    default: ''
+  test-outcome:
+    description: Outcome of the test step (steps.<id>.outcome), used as a sanity check.
+    required: false
+  job:
+    description: Job name used to identify this upload.
+    required: false
+    default: ${{ github.job }}
+outputs:
+  verdict:
+    description: pass or fail.
+  failures:
+    description: Number of failing tests.
+  quarantined:
+    description: Number of failing tests that are quarantined.
+runs:
+  using: node24
+  main: dist/index.js

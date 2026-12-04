@@ -32,3 +32,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm --filter @flaky/action build
+      - name: Verify action/dist is up to date
+        run: git diff --exit-code action/dist
