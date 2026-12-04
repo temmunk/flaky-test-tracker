@@ -88,7 +88,9 @@ async function ingestInTransaction(tx: Tx, repoId: number, payload: UploadPayloa
   const runId = inserted[0]!.id;
 
   const testIdByHash = new Map<string, number>();
-  for (const batch of chunks([...byHash.entries()])) {
+  // Sort so concurrent transactions lock overlapping new rows in the same order (avoids deadlocks).
+  const sortedTests = [...byHash.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const batch of chunks(sortedTests)) {
     await tx
       .insert(schema.tests)
       .values(
@@ -127,7 +129,10 @@ async function ingestInTransaction(tx: Tx, repoId: number, payload: UploadPayloa
     .from(schema.repos)
     .where(eq(schema.repos.id, repoId));
   if (repo && repo.defaultBranch === context.branch) {
-    const passedIds = [...new Set(results.flatMap((r, i) => (r.status === "pass" ? [testIdByHash.get(hashes[i]!)!] : [])))];
+    // Numeric order for the same lock-ordering reason as the tests upsert above.
+    const passedIds = [...new Set(results.flatMap((r, i) => (r.status === "pass" ? [testIdByHash.get(hashes[i]!)!] : [])))].sort(
+      (a, b) => a - b,
+    );
     for (const batch of chunks(passedIds)) {
       await tx
         .update(schema.tests)

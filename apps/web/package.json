@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@flaky/core": "workspace:^",
+    "@flaky/core": "workspace:*",
     "@flaky/db": "workspace:*",
     "drizzle-orm": "^0.44.0",
     "jose": "^6.0.0",

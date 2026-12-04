@@ -192,4 +192,30 @@ describe("ingestUpload", () => {
     const rows = await db.select().from(schema.testResults).where(eq(schema.testResults.repoId, repoId));
     expect(rows).toHaveLength(2500);
   });
+
+  it("handles concurrent identical uploads exactly once", async () => {
+    const { repoId } = await seedRepo(db);
+    const q = new FakeQueue();
+    const p = payload([result("a", "fail"), result("b", "pass")], { prNumber: 3 });
+    const [v1, v2] = await Promise.all([ingestUpload(db, q, repoId, p), ingestUpload(db, q, repoId, p)]);
+    expect(v1).toEqual(v2);
+    const rows = await db.select().from(schema.testResults).where(eq(schema.testResults.repoId, repoId));
+    expect(rows).toHaveLength(2);
+    for (const name of ["rescore", "check-run", "pr-comment"]) {
+      expect(q.calls.filter((c) => c.name === name)).toHaveLength(1);
+    }
+  });
+
+  it("handles concurrent different runs with the same new tests in reversed order", async () => {
+    const { repoId } = await seedRepo(db, { defaultBranch: "main" });
+    const rs = Array.from({ length: 50 }, (_, i) => result(`n${i}`, "pass"));
+    const [v1, v2] = await Promise.all([
+      ingestUpload(db, new FakeQueue(), repoId, payload(rs, { branch: "main" })),
+      ingestUpload(db, new FakeQueue(), repoId, payload([...rs].reverse(), { branch: "main" })),
+    ]);
+    expect(v1.verdict).toBe("pass");
+    expect(v2.verdict).toBe("pass");
+    const tests = await db.select().from(schema.tests).where(eq(schema.tests.repoId, repoId));
+    expect(tests).toHaveLength(50);
+  });
 });
