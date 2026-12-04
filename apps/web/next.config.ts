@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  transpilePackages: ["@flaky/core", "@flaky/db"],
+  experimental: { extensionAlias: { ".js": [".ts", ".tsx", ".js"] } },
   cacheComponents: true,
   partialPrefetching: true,
 };
