@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { gzipSync } from "node:zlib";
-import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { count, eq } from "drizzle-orm";
 import { VerdictResponse, type UploadPayload } from "@flaky/core";
 import { schema, type Db } from "@flaky/db";
@@ -177,21 +177,49 @@ describe("handleUploadRequest", () => {
     expect(res.status).toBe(413);
   });
 
-  it("returns 500 without leaking details on unexpected errors", async () => {
+  it("returns 500 without leaking details when ingest fails", async () => {
     const { token } = await seedWithToken(7010);
-    const failing: JobQueue = { send: async () => { throw new Error("secret-detail"); } };
-    const quietErr = console.error;
-    console.error = () => {};
+    const failing: JobQueue = {
+      send: async () => {
+        throw new Error("secret-detail");
+      },
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // A failing queue only matters if ingest enqueues; force failure via a throwing jwks instead.
       const res = await handleUploadRequest(
         request(gz(payload(7010)), { "content-encoding": "gzip", authorization: `Bearer ${token}` }),
-        { ...deps, queue: failing, db: new Proxy(db, { get() { throw new Error("secret-detail"); } }) },
+        { ...deps, queue: failing },
       );
       expect(res.status).toBe(500);
-      expect(JSON.stringify(await res.json())).not.toContain("secret-detail");
+      const text = JSON.stringify(await res.json());
+      expect(text).toContain("internal error");
+      expect(text).not.toContain("secret-detail");
+      expect(spy).toHaveBeenCalled();
     } finally {
-      console.error = quietErr;
+      spy.mockRestore();
+    }
+  });
+
+  it("returns 500 when the JWKS cannot be fetched", async () => {
+    const { privateKey } = await generateKeyPair("RS256");
+    const jwt = await new SignJWT({ repository_id: "7011" })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer("https://token.actions.githubusercontent.com")
+      .setAudience(deps.audience)
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    const jwks = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof deps.jwks;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await handleUploadRequest(
+        request(gz(payload(7011)), { "content-encoding": "gzip", authorization: `Bearer ${jwt}` }),
+        { ...deps, jwks },
+      );
+      expect(res.status).toBe(500);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

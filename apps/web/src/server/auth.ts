@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { jwtVerify, type JWTVerifyGetKey } from "jose";
+import { errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { schema, type Db } from "@flaky/db";
 
 export type AuthResult =
@@ -49,6 +49,21 @@ async function authenticateApiToken(token: string, db: Db): Promise<AuthResult> 
   return { ok: true, repoId: row.repoId, githubRepoId: row.githubRepoId };
 }
 
+function isTokenRejection(err: unknown): boolean {
+  return (
+    err instanceof errors.JWTExpired ||
+    err instanceof errors.JWTClaimValidationFailed ||
+    err instanceof errors.JWTInvalid ||
+    err instanceof errors.JWSInvalid ||
+    err instanceof errors.JWSSignatureVerificationFailed ||
+    err instanceof errors.JWKSNoMatchingKey ||
+    err instanceof errors.JWKSMultipleMatchingKeys ||
+    err instanceof errors.JOSEAlgNotAllowed ||
+    err instanceof errors.JOSENotSupported ||
+    err instanceof errors.JWKInvalid
+  );
+}
+
 async function authenticateOidc(token: string, deps: AuthDeps): Promise<AuthResult> {
   let payload;
   try {
@@ -58,8 +73,11 @@ async function authenticateOidc(token: string, deps: AuthDeps): Promise<AuthResu
       algorithms: ["RS256"],
       requiredClaims: ["exp", "repository_id"],
     }));
-  } catch {
-    return unauthorized("invalid token");
+  } catch (err) {
+    // Only genuine token-verification failures are 401. JWKS fetch/timeout/malformed-set
+    // failures are infrastructure errors: rethrow so callers return 5xx and clients retry.
+    if (isTokenRejection(err)) return unauthorized("invalid token");
+    throw err;
   }
   // GitHub sends repository_id as a string.
   const claim = payload.repository_id;

@@ -7,19 +7,23 @@ const GITHUB_JWKS_URL = "https://token.actions.githubusercontent.com/.well-known
 
 type UploadDeps = AuthDeps & { queue: JobQueue };
 
-let cached: UploadDeps | undefined;
+// Cached on globalThis so dev-server HMR module reloads don't leak Postgres/pg-boss connections.
+const CACHE_KEY = Symbol.for("flaky.web.uploadDeps");
+type GlobalWithDeps = typeof globalThis & { [CACHE_KEY]?: UploadDeps };
+const store = globalThis as GlobalWithDeps;
 
 /** Lazily builds process-wide singletons; nothing reads env at import time. */
 export function getUploadDeps(): UploadDeps {
-  if (cached) return cached;
+  if (store[CACHE_KEY]) return store[CACHE_KEY];
   const audience = process.env.PUBLIC_URL;
   if (!audience) throw new Error("PUBLIC_URL is not set; it is required as the OIDC audience");
   const url = process.env.FLAKY_DATABASE_URL ?? "postgres://flaky:flaky@localhost:5432/flaky";
-  cached = {
+  const deps: UploadDeps = {
     db: createDb(url).db,
     queue: createPgBossQueue(url),
     audience,
     jwks: createRemoteJWKSet(new URL(GITHUB_JWKS_URL)),
   };
-  return cached;
+  store[CACHE_KEY] = deps;
+  return deps;
 }

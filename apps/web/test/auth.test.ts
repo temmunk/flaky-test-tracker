@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK, } from "jose";
+import { createLocalJWKSet, errors, exportJWK, generateKeyPair, SignJWT, type JWK, } from "jose";
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@flaky/db";
 import { createTestDb, seedRepo } from "@flaky/db/testing";
@@ -106,6 +106,19 @@ describe("authenticateUpload", () => {
     const hsJwks = (async () => new TextEncoder().encode("0123456789abcdef0123456789abcdef")) as unknown as AuthDeps["jwks"];
     expect(await authenticateUpload(`Bearer ${esJwt}`, { ...deps, jwks: esJwks })).toMatchObject({ ok: false, status: 401 });
     expect(await authenticateUpload(`Bearer ${hsJwt}`, { ...deps, jwks: hsJwks })).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("rethrows JWKS fetch failures instead of returning 401", async () => {
+    await seedRepo(db, { githubRepoId: 1012 });
+    const jwt = await sign({ repositoryId: "1012" });
+    const network = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as AuthDeps["jwks"];
+    const timeout = (async () => {
+      throw new errors.JWKSTimeout();
+    }) as unknown as AuthDeps["jwks"];
+    await expect(authenticateUpload(`Bearer ${jwt}`, { ...deps, jwks: network })).rejects.toThrow("fetch failed");
+    await expect(authenticateUpload(`Bearer ${jwt}`, { ...deps, jwks: timeout })).rejects.toBeInstanceOf(errors.JWKSTimeout);
   });
 
   it("returns 403 for an unknown repository_id", async () => {
