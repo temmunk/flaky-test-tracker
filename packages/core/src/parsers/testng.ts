@@ -1,7 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { NormalizedTestResult } from '../schema.js';
 import { truncateMessage } from '../identity.js';
-import { ReportParseError } from './index.js';
+import { ReportParseError } from '../errors.js';
 
 type Node = Record<string, unknown>;
 

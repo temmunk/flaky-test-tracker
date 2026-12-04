@@ -4,11 +4,12 @@ import { parseCucumber } from './cucumber.js';
 import { parseJUnit } from './junit.js';
 import { parseTestNG } from './testng.js';
 
-export class ReportParseError extends Error {
-  override name = 'ReportParseError';
-}
+import { ReportParseError } from '../errors.js';
 
-export function parseReport(content: string, format?: Framework): NormalizedTestResult[] {
+export { ReportParseError };
+
+export function parseReport(raw: string, format?: Framework): NormalizedTestResult[] {
+  const content = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
   if (content.trim() === '') throw new ReportParseError('empty report');
   const fmt = format ?? detectFormat(content);
   switch (fmt) {

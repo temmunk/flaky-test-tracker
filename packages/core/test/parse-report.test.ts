@@ -34,4 +34,10 @@ describe('parseReport', () => {
     const x = readFileSync(new URL('./fixtures/junit/basic.xml', import.meta.url), 'utf8');
     expect(() => parseReport(x, 'testng')).toThrow(ReportParseError);
   });
+  it('strips a leading UTF-8 BOM', () => {
+    const j = readFileSync(new URL('./fixtures/junit/basic.xml', import.meta.url), 'utf8');
+    const c = readFileSync(new URL('./fixtures/cucumber/basic.json', import.meta.url), 'utf8');
+    expect(parseReport('﻿' + j).length).toBeGreaterThan(0);
+    expect(parseReport('﻿' + c)).toHaveLength(3);
+  });
 });
