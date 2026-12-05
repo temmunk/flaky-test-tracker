@@ -1,0 +1,11 @@
+[
+  {
+    "uri": "features/outline.feature",
+    "name": "Outline",
+    "elements": [
+      { "type": "scenario", "name": "Login", "steps": [{ "name": "s", "result": { "status": "passed", "duration": 1000000 } }] },
+      { "type": "scenario", "name": "Login", "steps": [{ "name": "s", "result": { "status": "passed", "duration": 1000000 } }] },
+      { "type": "scenario", "name": "Login", "steps": [{ "name": "s", "result": { "status": "failed", "duration": 1000000, "error_message": "x" } }] }
+    ]
+  }
+]

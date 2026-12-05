@@ -1,0 +1,32 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@flaky/core": "workspace:*",
+    "@flaky/db": "workspace:*",
+    "drizzle-orm": "^0.44.0",
+    "jose": "^6.0.0",
+    "next": "16.5.0",
+    "pg-boss": "^12.41.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="MathSuite" file="math.test.js">
+    <testcase classname="math.Add" name="adds" time="1.5"/>
+    <testcase classname="math.Add" name="subtracts" time="0.2">
+      <failure message="expected 1 got 2">stack trace here</failure>
+    </testcase>
+    <testcase classname="math.Add" name="later" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+</testsuites>

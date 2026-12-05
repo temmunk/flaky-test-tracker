@@ -1,0 +1,2 @@
+action/dist/** -diff linguist-generated eol=lf
+*.sh text eol=lf

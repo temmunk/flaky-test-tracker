@@ -1,0 +1,37 @@
+[
+  {
+    "uri": "features/login.feature",
+    "name": "Login",
+    "elements": [
+      {
+        "type": "background",
+        "name": "Setup",
+        "steps": [{ "name": "a user exists", "result": { "status": "passed", "duration": 1000000 } }]
+      },
+      {
+        "type": "scenario",
+        "name": "Valid login",
+        "steps": [
+          { "name": "I log in", "result": { "status": "passed", "duration": 2000000 } },
+          { "name": "I see home", "result": { "status": "passed", "duration": 3000000 } }
+        ]
+      },
+      {
+        "type": "scenario",
+        "name": "Invalid login",
+        "steps": [
+          { "name": "I log in", "result": { "status": "passed", "duration": 1000000 } },
+          { "name": "I see error", "result": { "status": "failed", "duration": 4000000, "error_message": "nope" } }
+        ]
+      },
+      {
+        "type": "scenario",
+        "name": "Forgot password",
+        "steps": [
+          { "name": "I click forgot", "result": { "status": "passed", "duration": 1000000 } },
+          { "name": "I get email", "result": { "status": "undefined" } }
+        ]
+      }
+    ]
+  }
+]
